@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 enum Keychain {
-    private static let service = "lv.diegs.app"
+    private static let service = "com.mortukans.diegs"
     private static let account = "anthropic-api-key"
 
     static var apiKey: String? {
