@@ -32,11 +32,13 @@ platform :ios do
     # Distribution certificate from the secret; never regenerated here.
     p12 = File.expand_path("dist.p12")
     File.binwrite(p12, Base64.decode64(ENV.fetch("DIST_CERT_P12")))
-    import_certificate(
-      certificate_path: p12,
-      certificate_password: ENV.fetch("DIST_CERT_PASSWORD"),
-      keychain_path: KEYCHAIN, keychain_password: "",
-    )
+    # Imported with `security` directly: fastlane's import_certificate trips over
+    # a 4096-byte line limit in the security gem on current runners.
+    ENV["DIEGS_P12"] = p12
+    ENV["DIEGS_KEYCHAIN"] = KEYCHAIN
+    sh('security import "$DIEGS_P12" -k "$DIEGS_KEYCHAIN" -f pkcs12 -P "$DIST_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security -T /usr/bin/productbuild', log: false)
+    sh('security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$DIEGS_KEYCHAIN" > /dev/null', log: false)
+    sh('security find-identity -v -p codesigning "$DIEGS_KEYCHAIN"')
     File.delete(p12)
 
     # App Store provisioning profile for the bundle id, pinned to that certificate.
