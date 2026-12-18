@@ -107,7 +107,7 @@ struct CalendarView: View {
                 }
             }
             HStack(spacing: 14) {
-                legend("Sašuvu", Theme.thread, 8)
+                legend("Šuvu", Theme.thread, 8)
                 legend("Atradu", Theme.blue, 8)
                 legend("Gatavs", Theme.sage, 12)
             }

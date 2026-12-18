@@ -131,10 +131,8 @@ struct GarmentEditor: View {
             g = Garment(name: name, category: category)
             context.insert(g)
         }
-        let wasFinished = g.status != .inProgress
         g.name = name.trimmingCharacters(in: .whitespaces)
         g.category = category
-        g.status = status
         g.photo = photo
         g.isCut = isCut
         g.isSewn = isSewn
@@ -146,16 +144,9 @@ struct GarmentEditor: View {
         }
 
         if status != .inProgress {
-            if !wasFinished {
-                g.finishedAt = Date()
-                context.insert(SewLog(kind: .done, title: g.name, note: "Gatavs! Pievienots skapim"))
-            }
-            if !g.stashDeducted, let fabric, g.metersUsed > 0 {
-                fabric.meters = max(0, ((fabric.meters - g.metersUsed) * 10).rounded() / 10)
-                fabric.note = "−\(g.metersUsed.meters) m: \(g.name)"
-                g.stashDeducted = true
-            }
+            g.finish(on: Date(), as: status, fabric: fabric, context: context)
         } else {
+            g.status = .inProgress
             g.finishedAt = nil
         }
         dismiss()
@@ -322,52 +313,6 @@ struct FabricEditor: View {
             aiDone = true
         } catch {
             aiError = error.localizedDescription
-        }
-    }
-}
-
-// MARK: - Calendar log
-
-struct LogEditor: View {
-    @Environment(\.modelContext) private var context
-    @Environment(\.dismiss) private var dismiss
-
-    let date: Date
-    @State var kind: LogKind
-    @State var title: String = ""
-    @State private var note = ""
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(LV.format(date, "EEEEdMMMM").capitalized)
-                        .font(.headline)
-                    Picker("Veids", selection: $kind) {
-                        ForEach([LogKind.sewn, .found]) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    TextFieldBox(label: kind == .found ? "Ko atradi?" : "Pie kā strādāji?", text: $title,
-                                 prompt: kind == .found ? "Piem., lina audums 3 m" : "Piem., Lina krekls")
-                    TextFieldBox(label: "Piezīme", text: $note, prompt: "Piem., iešuvu kabatas, 40 min", axis: .vertical)
-                    Text("Gatavu tērpu atzīmē skapī vai ar pogu “Gatavs!” sākumā — tad tas nonāk skapī.")
-                        .font(.footnote).foregroundStyle(Theme.muted)
-                }
-                .padding(20)
-            }
-            .background(Theme.ground)
-            .navigationTitle("Jauns ieraksts")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Atcelt") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Saglabāt") {
-                        context.insert(SewLog(date: date, kind: kind, title: title.trimmingCharacters(in: .whitespaces), note: note))
-                        dismiss()
-                    }
-                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
         }
     }
 }

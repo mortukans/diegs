@@ -23,6 +23,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Diegs
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        # Every screen is designed on a light ground; without this, dark mode turns field text white on white.
+        INFOPLIST_KEY_UIUserInterfaceStyle: Light
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_NSCameraUsageDescription: "Lai nofotografētu gatavos tērpus un audumus."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Lai pievienotu tērpu un audumu bildes no galerijas."

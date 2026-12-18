@@ -5,6 +5,7 @@ enum Theme {
     static let ink = Color(red: 0.114, green: 0.141, blue: 0.200)      // #1D2433
     static let muted = Color(red: 0.361, green: 0.384, blue: 0.439)    // #5C6270
     static let thread = Color(red: 0.722, green: 0.220, blue: 0.122)   // #B8381F
+    static let coral = Color(red: 0.94, green: 0.54, blue: 0.43)
     static let threadSoft = Color(red: 0.984, green: 0.890, blue: 0.859)
     static let sage = Color(red: 0.243, green: 0.361, blue: 0.267)     // #3E5C44
     static let sageSoft = Color(red: 0.890, green: 0.925, blue: 0.890)

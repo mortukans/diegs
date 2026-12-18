@@ -6,7 +6,8 @@ struct WardrobeView: View {
 
     @Query(sort: \Garment.createdAt, order: .reverse) private var garments: [Garment]
     @Query(sort: \Fabric.createdAt, order: .reverse) private var fabrics: [Fabric]
-    @AppStorage("monthlyGoal") private var goal = 4
+    @AppStorage(Goal.countKey) private var goal = 4
+    @AppStorage(Goal.periodKey) private var period = GoalPeriod.month
 
     @State private var section: WardrobeSection = .garments
     @State private var category: GarmentCategory?
@@ -115,7 +116,8 @@ struct WardrobeView: View {
         let finished = garments.compactMap(\.finishedAt).filter { cal.component(.year, from: $0) == year }
         let perMonth = (1...12).map { m in finished.filter { cal.component(.month, from: $0) == m }.count }
         let maxCount = max(perMonth.max() ?? 1, 1)
-        let target = goal * 12
+        let target = goal * period.perYear
+        let monthTarget = max(1, Double(target) / 12)
         return HStack(alignment: .bottom, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(String(year)). gadā sašūti").font(.caption).foregroundStyle(Theme.muted)
@@ -126,7 +128,7 @@ struct WardrobeView: View {
             HStack(alignment: .bottom, spacing: 4) {
                 ForEach(0..<12, id: \.self) { i in
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(perMonth[i] >= goal ? Theme.thread : Theme.thread.opacity(0.3))
+                        .fill(Double(perMonth[i]) >= monthTarget ? Theme.thread : Theme.thread.opacity(0.3))
                         .frame(height: max(4, CGFloat(perMonth[i]) / CGFloat(maxCount) * 72))
                 }
             }

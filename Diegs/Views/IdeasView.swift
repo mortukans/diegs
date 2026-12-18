@@ -11,6 +11,10 @@ struct IdeasView: View {
     @State private var loading = false
     @State private var errorMessage: String?
     @State private var showSaved = false
+    @State private var drawing: Set<PersistentIdentifier> = []
+    @State private var sketchErrors: [PersistentIdentifier: String] = [:]
+    @AppStorage(Goal.countKey) private var goal = 4
+    @AppStorage(Goal.periodKey) private var period = GoalPeriod.month
 
     private let categories: [GarmentCategory] = [.svarki, .bikses, .kleita, .krekls, .dzemperis, .zakete]
 
@@ -84,20 +88,21 @@ struct IdeasView: View {
 
     private func ideaCard(_ idea: SavedIdea) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                Image(systemName: idea.category.symbol)
-                    .font(.title2)
-                    .foregroundStyle(Theme.thread)
-                    .frame(width: 48, height: 48)
-                    .background(Theme.threadSoft, in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(idea.title).font(Theme.title(20)).foregroundStyle(Theme.ink)
-                    Text(idea.category.title).font(.caption).foregroundStyle(Theme.muted)
-                }
-                Spacer(minLength: 0)
+            sketch(idea)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(idea.title).font(Theme.title(20)).foregroundStyle(Theme.ink)
+                Text(idea.category.title).font(.caption).foregroundStyle(Theme.muted)
             }
             Text(idea.why).font(.subheadline).foregroundStyle(Theme.ink.opacity(0.85))
             FlowTags(tags: [(idea.level, false, false), (idea.time, false, false), (idea.fabric, true, idea.usesStash)])
+            if let url = photosURL(idea) {
+                Link(destination: url) {
+                    Label("Skatīt līdzīgus foto Pinterest", systemImage: "photo.on.rectangle.angled")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Theme.blue)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+            }
             HStack(spacing: 8) {
                 Button { idea.isSaved.toggle() } label: {
                     Text(idea.isSaved ? "Saglabāts ✓" : "Saglabāt")
@@ -122,7 +127,86 @@ struct IdeasView: View {
         }
     }
 
+    @ViewBuilder private func sketch(_ idea: SavedIdea) -> some View {
+        let id = idea.persistentModelID
+        if !idea.sketchSVG.isEmpty {
+            SketchView(svg: idea.sketchSVG)
+                .frame(maxWidth: .infinity).frame(height: 340)
+                .background(Theme.ground, in: RoundedRectangle(cornerRadius: 16))
+                .accessibilityElement()
+                .accessibilityLabel("Skice: \(idea.title)")
+        } else if drawing.contains(id) {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Zīmēju skici…").font(.subheadline).foregroundStyle(Theme.muted)
+            }
+            .frame(maxWidth: .infinity).frame(height: 340)
+            .background(Theme.ground, in: RoundedRectangle(cornerRadius: 16))
+        } else {
+            if let message = sketchErrors[id] { ErrorBanner(message: message) }
+            Button { Task { await draw(idea) } } label: {
+                Label("Uzzīmēt skici", systemImage: "paintbrush.pointed")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity).frame(height: 56)
+                    .background(Theme.ground, in: RoundedRectangle(cornerRadius: 16))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func photosURL(_ idea: SavedIdea) -> URL? {
+        var parts = URLComponents(string: "https://www.pinterest.com/search/pins/")
+        parts?.queryItems = [URLQueryItem(name: "q", value: idea.photoQuery.isEmpty ? idea.title : idea.photoQuery)]
+        return parts?.url
+    }
+
     // MARK: AI
+
+    private struct Sketch: Decodable { let svg: String }
+
+    private func draw(_ idea: SavedIdea) async {
+        let id = idea.persistentModelID
+        guard !drawing.contains(id) else { return }
+        drawing.insert(id)
+        sketchErrors[id] = nil
+        defer { drawing.remove(id) }
+
+        let schema: [String: Any] = [
+            "type": "object",
+            "properties": ["svg": ["type": "string", "description": "Viens pilns <svg>…</svg> elements"]],
+            "required": ["svg"],
+            "additionalProperties": false
+        ]
+        let prompt = """
+        Draw a fashion illustration of this garment as one SVG.
+
+        Garment: \(idea.title) (\(idea.category.title))
+        In English: \(idea.photoQuery)
+        Why it suits the wardrobe: \(idea.why)
+        Fabric: \(idea.fabric)
+
+        Show the whole garment from the front on a simple, faceless fashion-croquis figure, with the garment as the clear focus. Get the silhouette, length, neckline, sleeves, waist and closures right, so that a sewist could tell how it is cut. Use the fabric's real colour, and gradients, fold shadows, highlights and a subtle <pattern> so that it reads as that fabric (wool, linen, denim, knit). Add fine seam, dart, hem, pocket and button details. Use smooth curves, not boxes.
+
+        Technical: viewBox="0 0 300 400", no width or height attributes, transparent background, no text, no scripts, no external images or fonts. Keep it under about 7000 characters.
+        """
+        do {
+            let data = try await ClaudeClient.json(
+                system: "You are a fashion illustrator who draws elegant, realistic garment sketches in SVG.",
+                content: [ClaudeClient.text(prompt)],
+                schema: schema,
+                effort: "low")
+            guard let svg = try? JSONDecoder().decode(Sketch.self, from: data).svg,
+                  let start = svg.range(of: "<svg"),
+                  let end = svg.range(of: "</svg>", options: .backwards),
+                  start.lowerBound < end.lowerBound else { throw ClaudeClient.ClaudeError.badResponse }
+            // The idea may have been deleted while the sketch was being drawn.
+            guard !idea.isDeleted, idea.modelContext != nil else { return }
+            idea.sketchSVG = String(svg[start.lowerBound..<end.upperBound])
+        } catch {
+            sketchErrors[id] = error.localizedDescription
+        }
+    }
 
     private struct IdeaList: Decodable {
         struct Item: Decodable {
@@ -132,11 +216,14 @@ struct IdeasView: View {
             let time: String
             let fabric: String
             let uses_stash: Bool
+            let photo_query: String
         }
         let ideas: [Item]
     }
 
     private func generate() async {
+        // Keep the category that was asked for, even if another chip is tapped meanwhile.
+        let category = self.category
         loading = true
         errorMessage = nil
         defer { loading = false }
@@ -171,9 +258,10 @@ struct IdeasView: View {
                 "level": ["type": "string", "enum": ["Viegli", "Vidēji", "Grūti"]],
                 "time": ["type": "string", "description": "Piem. '~5 st · 2 vakari'"],
                 "fabric": ["type": "string"],
-                "uses_stash": ["type": "boolean"]
+                "uses_stash": ["type": "boolean"],
+                "photo_query": ["type": "string", "description": "3-6 English words for finding photos of a similar garment, e.g. 'grey wool a-line midi skirt'"]
             ],
-            "required": ["title", "why", "level", "time", "fabric", "uses_stash"],
+            "required": ["title", "why", "level", "time", "fabric", "uses_stash", "photo_query"],
             "additionalProperties": false
         ]
         let schema: [String: Any] = [
@@ -185,19 +273,29 @@ struct IdeasView: View {
 
         do {
             let data = try await ClaudeClient.json(
-                system: "Tu esi pieredzējusi šuvēja un stila padomdevēja. Palīdz cilvēkam, kurš šuj sev drēbes un grib sašūt vienu tērpu nedēļā. Atbildi latviski, īsi un konkrēti.",
+                system: "Tu esi pieredzējusi šuvēja un stila padomdevēja. Palīdz cilvēkam, kurš šuj sev drēbes. Mērķis: \(goal) \(Goal.garments(goal)) \(period.locative). Atbildi latviski, īsi un konkrēti.",
                 content: [ClaudeClient.text(prompt)],
                 schema: schema,
                 effort: "medium")
-            let list = try JSONDecoder().decode(IdeaList.self, from: data)
+            guard let list = try? JSONDecoder().decode(IdeaList.self, from: data), !list.ideas.isEmpty else {
+                throw ClaudeClient.ClaudeError.badResponse
+            }
             // Drop old ideas of this category that the user did not keep.
             for old in ideas where old.category == category && !old.isSaved && !old.isPlanned {
                 context.delete(old)
             }
-            for i in list.ideas.prefix(5) {
-                context.insert(SavedIdea(title: i.title, category: category, why: i.why, level: i.level,
-                                         time: i.time, fabric: i.fabric, usesStash: i.uses_stash))
+            var fresh: [SavedIdea] = []
+            for i in list.ideas.prefix(3) {
+                let idea = SavedIdea(title: i.title, category: category, why: i.why, level: i.level,
+                                     time: i.time, fabric: i.fabric, usesStash: i.uses_stash)
+                idea.photoQuery = i.photo_query
+                context.insert(idea)
+                fresh.append(idea)
             }
+            // Saving now gives each idea its permanent ID, which the sketch progress is tracked by.
+            try context.save()
+            // The ideas are readable at once; the sketches fill in as they are drawn.
+            for idea in fresh { Task { await draw(idea) } }
         } catch {
             errorMessage = error.localizedDescription
         }

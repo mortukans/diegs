@@ -6,23 +6,21 @@ struct HomeView: View {
     @Query(sort: \Garment.createdAt, order: .reverse) private var garments: [Garment]
     @Query(sort: \SewLog.date, order: .reverse) private var logs: [SewLog]
     @Query(sort: \SavedIdea.createdAt, order: .reverse) private var ideas: [SavedIdea]
-    @AppStorage("monthlyGoal") private var goal = 4
+    @AppStorage(Goal.countKey) private var goal = 4
+    @AppStorage(Goal.periodKey) private var period = GoalPeriod.month
 
     @State private var showSettings = false
     @State private var logKind: LogKind?
     @State private var editGarment: Garment?
-    @State private var finishGarment: Garment?
     @State private var newGarment = false
-    @State private var newFinished = false
+    @State private var showGoal = false
 
     private var cal: Calendar { LV.calendar }
     private var now: Date { Date() }
 
-    private var doneThisMonth: Int {
-        garments.filter { g in
-            guard let d = g.finishedAt else { return false }
-            return cal.isDate(d, equalTo: now, toGranularity: .month)
-        }.count
+    private var doneInPeriod: Int {
+        let span = period.interval(containing: now)
+        return garments.compactMap(\.finishedAt).filter { $0 >= span.start && $0 < span.end }.count
     }
 
     private var inProgress: Garment? { garments.first { $0.status == .inProgress } }
@@ -41,7 +39,7 @@ struct HomeView: View {
     }
 
     private var daysLeft: Int {
-        guard let end = cal.dateInterval(of: .month, for: now)?.end else { return 0 }
+        let end = period.interval(containing: now).end
         return max(0, cal.dateComponents([.day], from: cal.startOfDay(for: now), to: end).day ?? 0)
     }
 
@@ -66,12 +64,10 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
-            .sheet(item: $logKind) { kind in
-                LogEditor(date: Date(), kind: kind, title: kind == .sewn ? (inProgress?.name ?? "") : "")
-            }
+            .sheet(isPresented: $showGoal) { GoalSheet() }
+            .sheet(item: $logKind) { LogEditor(date: Date(), kind: $0) }
             .sheet(item: $editGarment) { GarmentEditor(garment: $0) }
-            .sheet(item: $finishGarment) { GarmentEditor(garment: $0, finishNow: true) }
-            .sheet(isPresented: $newGarment) { GarmentEditor(garment: nil, finishNow: newFinished) }
+            .sheet(isPresented: $newGarment) { GarmentEditor(garment: nil) }
         }
     }
 
@@ -104,38 +100,49 @@ struct HomeView: View {
     }
 
     private var goalCard: some View {
-        let monthIndex = cal.component(.month, from: now) - 1
-        let remaining = max(0, goal - doneThisMonth)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(LV.monthNames[monthIndex]) — mērķis")
-                        .font(.footnote).foregroundStyle(.white.opacity(0.75))
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(doneThisMonth)").font(Theme.title(44))
-                        Text("/ \(goal) tērpi").font(Theme.title(20)).foregroundStyle(.white.opacity(0.75))
+        let remaining = max(0, goal - doneInPeriod)
+        return Button { showGoal = true } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(period.heading(for: now)) — mērķis")
+                            .font(.footnote).foregroundStyle(.white.opacity(0.75))
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(doneInPeriod)").font(Theme.title(44))
+                            Text("/ \(goal) \(Goal.garments(goal))").font(Theme.title(20)).foregroundStyle(.white.opacity(0.75))
+                        }
                     }
+                    Spacer()
+                    Label("Mainīt", systemImage: "slider.horizontal.3")
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.white.opacity(0.16), in: Capsule())
                 }
-                Spacer()
-                Text("Viens tērps\nnedēļā").font(.footnote).multilineTextAlignment(.trailing)
-                    .foregroundStyle(.white.opacity(0.75))
-            }
-            HStack(spacing: 6) {
-                ForEach(0..<max(goal, 1), id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(i < doneThisMonth ? Color(red: 0.94, green: 0.54, blue: 0.43) : Color.white.opacity(0.18))
-                        .frame(height: 10)
+                if goal <= 12 {
+                    HStack(spacing: 6) {
+                        ForEach(0..<max(goal, 1), id: \.self) { i in
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(i < doneInPeriod ? Theme.coral : Color.white.opacity(0.18))
+                                .frame(height: 10)
+                        }
+                    }
+                    .accessibilityHidden(true)
+                } else {
+                    ProgressView(value: Double(min(doneInPeriod, goal)), total: Double(goal))
+                        .tint(Theme.coral)
+                        .accessibilityHidden(true)
                 }
+                Text(remaining == 0
+                     ? "Mērķis sasniegts! Viss, ko vēl uzšūsi, ir bonuss."
+                     : "Vēl \(remaining) \(Goal.garments(remaining)) · laiks: \(daysLeft) d.")
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.9))
             }
-            .accessibilityHidden(true)
-            Text(remaining == 0
-                 ? "Mērķis sasniegts! Viss, ko vēl uzšūsi, ir bonuss."
-                 : "Vēl \(remaining) līdz \(LV.monthGenitive[monthIndex]) beigām · atlikušas \(daysLeft) dienas.")
-                .font(.subheadline).foregroundStyle(.white.opacity(0.9))
+            .foregroundStyle(.white)
+            .padding(20)
+            .background(Theme.ink, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .foregroundStyle(.white)
-        .padding(20)
-        .background(Theme.ink, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .buttonStyle(.plain)
+        .accessibilityHint("Atver mērķa maiņu")
     }
 
     private func inProgressCard(_ g: Garment) -> some View {
@@ -172,13 +179,11 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Ko tu šodien izdarīji?").font(.headline).foregroundStyle(Theme.ink)
             HStack(spacing: 8) {
-                quickButton("Sašuvu", "scissors", Theme.thread) { logKind = .sewn }
+                quickButton("Šuvu", "scissors", Theme.thread) { logKind = .sewn }
                 quickButton("Atradu", "magnifyingglass", Theme.blue) { logKind = .found }
-                quickButton("Gatavs!", "checkmark", Theme.sage) {
-                    if let g = inProgress { finishGarment = g } else { newFinished = true; newGarment = true }
-                }
+                quickButton("Gatavs!", "checkmark", Theme.sage) { logKind = .done }
             }
-            Button { newFinished = false; newGarment = true } label: {
+            Button { newGarment = true } label: {
                 Label("Sākt jaunu tērpu", systemImage: "plus")
                     .font(.subheadline.weight(.medium))
                     .frame(maxWidth: .infinity).frame(height: 44)

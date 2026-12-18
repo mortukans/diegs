@@ -56,7 +56,7 @@ enum LogKind: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .sewn: return "Sašuvu"
+        case .sewn: return "Šuvu"
         case .found: return "Atradu"
         case .done: return "Gatavs"
         }
@@ -95,6 +95,20 @@ final class Garment {
     var progress: Double {
         if status != .inProgress { return 1 }
         return (isCut ? 0.3 : 0) + (isSewn ? 0.4 : 0)
+    }
+
+    /// Marks the garment finished, logs it once, and takes the used metres off `fabric` once.
+    func finish(on date: Date, as newStatus: GarmentStatus = .done, fabric: Fabric?, context: ModelContext) {
+        status = newStatus
+        if finishedAt == nil {
+            finishedAt = date
+            context.insert(SewLog(date: date, kind: .done, title: name, note: "Gatavs! Pievienots skapim"))
+        }
+        if !stashDeducted, let fabric, metersUsed > 0 {
+            fabric.meters = max(0, ((fabric.meters - metersUsed) * 10).rounded() / 10)
+            fabric.note = "−\(metersUsed.meters) m: \(name)"
+            stashDeducted = true
+        }
     }
 }
 
@@ -159,6 +173,10 @@ final class SavedIdea {
     var isSaved: Bool = false
     var isPlanned: Bool = false
     var createdAt: Date = Date()
+    /// Fashion sketch drawn by the AI, as SVG markup. Empty until it has been drawn.
+    var sketchSVG: String = ""
+    /// Short English phrase for finding real photos of similar garments.
+    var photoQuery: String = ""
 
     init(title: String, category: GarmentCategory, why: String, level: String, time: String, fabric: String, usesStash: Bool) {
         self.title = title

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Calls the Claude Messages API directly over HTTPS. The API key is the user's own,
 /// kept in the iPhone Keychain and sent only to api.anthropic.com.
@@ -6,6 +7,7 @@ struct ClaudeClient {
     enum ClaudeError: LocalizedError {
         case noKey
         case http(Int, String)
+        case network(URLError)
         case refused
         case truncated
         case badResponse
@@ -13,7 +15,16 @@ struct ClaudeClient {
         var errorDescription: String? {
             switch self {
             case .noKey: return "Ievadi Claude API atslēgu iestatījumos (zobrats sākuma ekrānā)."
+            case .network(let error):
+                switch error.code {
+                case .notConnectedToInternet, .dataNotAllowed: return "Nav interneta savienojuma."
+                case .timedOut: return "AI atbildēja pārāk ilgi. Pamēģini vēlreiz."
+                default: return "Savienojums pārtrūka. Pamēģini vēlreiz un neaizver aplikāciju, kamēr AI domā."
+                }
             case .http(let code, let message):
+                if code == 402 || message.localizedCaseInsensitiveContains("credit balance") {
+                    return "Anthropic kontā beidzies kredīts. Papildini to console.anthropic.com → Billing."
+                }
                 switch code {
                 case 401: return "API atslēga nav derīga. Pārbaudi to iestatījumos."
                 case 429: return "Pārāk daudz pieprasījumu. Pamēģini pēc brīža."
@@ -58,8 +69,7 @@ struct ClaudeClient {
         request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let (data, status) = try await send(request)
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
 
         guard status == 200, let object else {
@@ -82,6 +92,28 @@ struct ClaudeClient {
         return out
     }
 
+    /// Sends the request, trying again after a dropped connection or a busy server.
+    /// Asks iOS for extra time so a short switch to another app does not cut it off.
+    private static func send(_ request: URLRequest) async throws -> (Data, Int) {
+        let background = await BackgroundTime.begin()
+        defer { Task { await background.end() } }
+
+        var attempt = 0
+        while true {
+            attempt += 1
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard status >= 500, attempt < 3 else { return (data, status) }
+            } catch let error as URLError {
+                guard error.code == .networkConnectionLost, attempt < 3 else {
+                    throw ClaudeError.network(error)
+                }
+            }
+            try await Task.sleep(nanoseconds: UInt64(attempt) * 2_000_000_000)
+        }
+    }
+
     static func text(_ string: String) -> [String: Any] {
         ["type": "text", "text": string]
     }
@@ -100,5 +132,25 @@ struct ClaudeClient {
             "additionalProperties": false
         ]
         _ = try await json(system: "Atbildi tikai ar JSON.", content: [text("Vai savienojums strādā?")], schema: schema)
+    }
+}
+
+/// Wraps UIKit's background-time request so it always ends exactly once.
+@MainActor
+private final class BackgroundTime {
+    private var id: UIBackgroundTaskIdentifier = .invalid
+
+    static func begin() -> BackgroundTime {
+        let time = BackgroundTime()
+        time.id = UIApplication.shared.beginBackgroundTask { [weak time] in
+            MainActor.assumeIsolated { time?.end() }
+        }
+        return time
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

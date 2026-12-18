@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("monthlyGoal") private var goal = 4
 
     @State private var key = ""
     @State private var hasKey = Keychain.apiKey != nil
@@ -14,11 +13,11 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Stepper("\(goal) tērpi mēnesī", value: $goal, in: 1...12)
+                    GoalFields()
                 } header: {
                     Text("Mērķis")
                 } footer: {
-                    Text("4 tērpi mēnesī = viens tērps nedēļā.")
+                    Text("Izvēlies, cik tērpus gribi uzšūt un kādā laika posmā.")
                 }
 
                 Section {

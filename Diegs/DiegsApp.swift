@@ -7,6 +7,7 @@ struct DiegsApp: App {
         WindowGroup {
             RootView()
                 .tint(Theme.thread)
+                .preferredColorScheme(.light)
         }
         .modelContainer(for: [Garment.self, Fabric.self, SewLog.self, JournalEntry.self, SavedIdea.self])
     }
