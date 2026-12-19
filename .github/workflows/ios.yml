@@ -109,6 +109,19 @@ jobs:
         with:
           ruby-version: '3.3'
 
+      - name: Bake in the test Claude API key (from secret; never committed)
+        if: steps.check.outputs.ready == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::warning::ANTHROPIC_API_KEY secret not set; testers will need their own key"
+          else
+            ENC=$(printf '%s' "$ANTHROPIC_API_KEY" | base64 | tr -d '\n')
+            sed -i '' "s|private static let encoded = \"\"|private static let encoded = \"$ENC\"|" Diegs/Services/BundledKey.swift
+            grep -q 'encoded = ""' Diegs/Services/BundledKey.swift && { echo "::error::key injection failed"; exit 1; } || echo "test key baked in"
+          fi
+
       - name: Generate Xcode project
         if: steps.check.outputs.ready == 'true'
         run: |

@@ -46,7 +46,8 @@ struct ClaudeClient {
                      content: [[String: Any]],
                      schema: [String: Any],
                      effort: String = "low") async throws -> Data {
-        guard let key = Keychain.apiKey, !key.isEmpty else { throw ClaudeError.noKey }
+        // Own key (Settings) wins; otherwise the test-build key baked in by CI.
+        guard let key = Keychain.apiKey ?? BundledKey.value, !key.isEmpty else { throw ClaudeError.noKey }
 
         let body: [String: Any] = [
             "model": model,

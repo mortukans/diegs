@@ -42,7 +42,11 @@ struct SettingsView: View {
                             testResult = nil
                         }
                     } else {
-                        SecureField("sk-ant-…", text: $key)
+                        if BundledKey.value != nil {
+                            Label("AI ir ieslēgts testēšanai — sava atslēga nav vajadzīga", systemImage: "checkmark.seal.fill")
+                                .foregroundStyle(Theme.sage)
+                        }
+                        SecureField(BundledKey.value != nil ? "Sava atslēga (nav obligāti)" : "sk-ant-…", text: $key)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         Button("Saglabāt atslēgu") {
