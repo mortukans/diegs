@@ -15,11 +15,16 @@ final class OwnDataTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
-    override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
+    override func tearDown() async throws { opened = []; try? FileManager.default.removeItem(at: folder) }
+
+    /// A context does not keep its container alive, and is unusable without it.
+    private var opened: [ModelContainer] = []
 
     private func open(_ folder: URL) throws -> ModelContainer {
-        try ModelContainer(for: Garment.self, Fabric.self, SewLog.self, JournalEntry.self, SavedIdea.self,
-                           configurations: ModelConfiguration(url: folder.appendingPathComponent("diegs.store")))
+        let container = try ModelContainer(for: Garment.self, Fabric.self, SewLog.self, JournalEntry.self, SavedIdea.self,
+                                           configurations: ModelConfiguration(url: folder.appendingPathComponent("diegs.store")))
+        opened.append(container)
+        return container
     }
 
     /// What is on disk right now, as after a crash.
@@ -212,7 +217,8 @@ final class OwnDataTests: XCTestCase {
 
     // MARK: Late AI answers
 
-    /// The way IdeasView reads its list after waiting for the AI, with an idea deleted meanwhile.
+    /// The way IdeasView reads its list after waiting for the AI, with an idea deleted meanwhile:
+    /// touching a deleted entry would crash the app.
     func testListReadAfterWaitingWhenAnIdeaWasDeleted() async throws {
         let container = try open(folder), context = container.mainContext
         for title in ["A", "B"] {
@@ -232,7 +238,7 @@ final class OwnDataTests: XCTestCase {
         XCTAssertNil(ideas[0].modelContext, "how a sketch that arrives late knows its idea is gone")
         await fulfillment(of: [read], timeout: 10)
         window.isHidden = true
-        print("NOTE: list after waiting, deleted entries marked true: \(deletedInList)")
+        XCTAssertEqual(deletedInList, [false], "the list no longer has the deleted idea")
     }
 
     // MARK: Voice recording

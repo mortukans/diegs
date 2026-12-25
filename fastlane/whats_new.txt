@@ -1,6 +1,5 @@
 Labojumi:
-• Ja balss ierakstu pārtrauc zvans vai tu aizej no aplikācijas, jau pateiktais saglabājas žurnālā.
 • Ja telefonā beigusies vieta, aplikācija to pasaka un saglabā izmaiņas, tiklīdz vieta atbrīvota.
 • Vecākiem tērpiem vairs nepiesaistās vēlāk pirkts audums ar tādu pašu nosaukumu.
 • Pārdēvēts tērps kalendārā vairs neparādās kā gatavs divreiz.
-Pamēģini: sāc balss ierakstu, aizej uz sākuma ekrānu un atgriezies. Pārbaudi arī vecos tērpus, bildes un audumu metrus.
+Pamēģini: pārbaudi vecos tērpus, bildes un audumu metrus. Pārdēvē gatavu tērpu, atliec to atpakaļ procesā un atkal pabeidz.

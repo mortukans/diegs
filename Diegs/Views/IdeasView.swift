@@ -262,9 +262,8 @@ struct IdeasView: View {
                 schema: schema,
                 effort: "medium")
             let items = try AIAnswer.ideas(from: data)
-            // Drop old ideas of this category that the user did not keep. Read anew: some may have been
-            // saved or deleted while the AI was thinking.
-            for old in try context.fetch(FetchDescriptor<SavedIdea>()) where old.category == category && !old.isSaved && !old.isPlanned {
+            // Drop old ideas of this category that the user did not keep.
+            for old in ideas where old.category == category && !old.isSaved && !old.isPlanned {
                 context.delete(old)
             }
             var fresh: [SavedIdea] = []
