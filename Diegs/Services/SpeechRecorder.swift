@@ -1,6 +1,8 @@
 import Foundation
 import AVFoundation
+import Combine
 import Speech
+import UIKit
 
 /// Records from the microphone and turns speech into text with Apple's speech recognizer.
 @MainActor
@@ -10,7 +12,12 @@ final class SpeechRecorder: ObservableObject {
     @Published var seconds = 0
     @Published var errorMessage: String?
 
+    /// Gets the text and the seconds as soon as a recording ends, whoever ended it.
+    var onFinish: ((String, Int) -> Void)?
+
     private let engine = AVAudioEngine()
+    private var starting = false
+    private var watchers: Set<AnyCancellable> = []
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var timer: Timer?
@@ -20,9 +27,31 @@ final class SpeechRecorder: ObservableObject {
     /// Latvian first; if the phone can't recognise Latvian, the user is told to type or use keyboard dictation.
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "lv-LV"))
 
+    init() {
+        let center = NotificationCenter.default
+        // A call, Siri or an alarm takes the microphone away and nothing gives it back.
+        center.publisher(for: AVAudioSession.interruptionNotification)
+            .filter { ($0.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.stop() } }
+            .store(in: &watchers)
+        // Headphones plugged in or out: iOS stops the engine.
+        center.publisher(for: .AVAudioEngineConfigurationChange, object: engine)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { if let self, !self.engine.isRunning { self.stop() } } }
+            .store(in: &watchers)
+        // Recording can't go on in the background; saved right here, as iOS may close the app without a word.
+        center.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.stop() } }
+            .store(in: &watchers)
+    }
+
     var isAvailable: Bool { recognizer?.isAvailable ?? false }
 
     func start() async {
+        guard !isRecording, !starting else { return }
+        starting = true
+        defer { starting = false }
         errorMessage = nil
         guard let recognizer, recognizer.isAvailable else {
             errorMessage = "Šis telefons neatpazīst latviešu runu. Raksti tekstu vai izmanto tastatūras mikrofona pogu."
@@ -98,11 +127,13 @@ final class SpeechRecorder: ObservableObject {
 
     private func cleanup() {
         guard isRecording || engine.isRunning else { return }
+        let wasRecording = isRecording
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         timer?.invalidate()
         timer = nil
         isRecording = false
+        if wasRecording { onFinish?(transcript, seconds) }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

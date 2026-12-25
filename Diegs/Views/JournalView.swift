@@ -48,8 +48,8 @@ struct JournalView: View {
             }
             .background(Theme.ground)
             .scrollDismissesKeyboard(.interactively)
-            // Also when iOS ends the recording by itself (time limit, no sound): what was said is kept.
-            .onChange(of: recorder.isRecording) { was, isNow in if was && !isNow { saveRecording() } }
+            // Also when iOS ends the recording by itself (a call, time limit, no sound): what was said is kept.
+            .onAppear { recorder.onFinish = saveRecording }
         }
     }
 
@@ -122,9 +122,8 @@ struct JournalView: View {
         }
     }
 
-    private func saveRecording() {
-        let seconds = recorder.seconds
-        let text = recorder.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func saveRecording(_ transcript: String, seconds: Int) {
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty {
             context.insert(JournalEntry(text: text, durationSec: seconds))
             context.keep()
