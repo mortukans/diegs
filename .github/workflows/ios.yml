@@ -8,8 +8,8 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 40
+    runs-on: macos-15-intel   # arm64 Macs are often never assigned; this image has Xcode 26 too
+    timeout-minutes: 80
     steps:
       - name: Select latest Xcode
         uses: maxim-lobanov/setup-xcode@v1
@@ -87,8 +87,8 @@ jobs:
     # Runs on main once the signing secrets exist (same setup as GeoSports).
     needs: build
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-15-intel   # arm64 Macs are often never assigned; this image has Xcode 26 too
+    timeout-minutes: 80
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
