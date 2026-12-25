@@ -60,6 +60,9 @@ final class ScreenTests: XCTestCase {
             try shoot(view, container, large, .large, true, "\(name)-large-dark")
             try shoot(view, container, small, .accessibility2, false, "\(name)-small-bigtext")
         }
+        SaveStatus.shared.failed = true
+        defer { SaveStatus.shared.failed = false }
+        try shoot(AnyView(RootView()), container, small, .large, false, "phone-full-small")
     }
 
     private func fill(_ context: ModelContext, now: Date) -> Garment {

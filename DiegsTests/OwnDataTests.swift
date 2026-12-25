@@ -241,18 +241,26 @@ final class OwnDataTests: XCTestCase {
         let recorder = SpeechRecorder()
         recorder.isRecording = true
         recorder.transcript = "Šodien piegriezu"
+        recorder.seconds = 12
+        var saved: [String] = []
+        recorder.onFinish = { saved.append("\($0) \($1)") }
         NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(),
                                         userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertFalse(recorder.isRecording, "it must not look as if it were still listening")
+        recorder.stop()
+        XCTAssertEqual(saved, ["Šodien piegriezu 12"], "what was said is kept, once")
     }
 
     func testLeavingTheAppEndsTheRecordingAtOnce() {
         let recorder = SpeechRecorder()
         recorder.isRecording = true
         recorder.transcript = "Šodien piegriezu"
+        var saved: [String] = []
+        recorder.onFinish = { text, _ in saved.append(text) }
         NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         XCTAssertFalse(recorder.isRecording)
+        XCTAssertEqual(saved, ["Šodien piegriezu"], "saved before iOS can close the app")
     }
 }
 
