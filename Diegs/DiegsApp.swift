@@ -25,6 +25,23 @@ struct RootView: View {
     @State private var now = Date()
 
     var body: some View {
+        VStack(spacing: 0) {
+            if saving.failed { notSaved }
+            tabs
+        }
+        .background(Theme.ground)
+        .onAppear { Garment.linkOldGarments(context: context) }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            now = Date()
+            if saving.failed { context.keep() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in
+            now = Date()
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $tab) {
             HomeView(tab: $tab, now: now)
                 .tabItem { Label("Sākums", systemImage: "house") }
@@ -42,16 +59,6 @@ struct RootView: View {
                 .tabItem { Label("Žurnāls", systemImage: "mic") }
                 .tag(AppTab.journal)
         }
-        .safeAreaInset(edge: .top, spacing: 0) { if saving.failed { notSaved } }
-        .onAppear { Garment.linkOldGarments(context: context) }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            now = Date()
-            if saving.failed { context.keep() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in
-            now = Date()
-        }
     }
 
     private var notSaved: some View {
@@ -62,6 +69,5 @@ struct RootView: View {
             }
         }
         .padding(.horizontal, 20)
-        .background(Theme.ground)
     }
 }
