@@ -1,10 +1,24 @@
 import Foundation
 import SwiftData
 
+/// True while the latest changes could not be written to disk, usually because the phone is full.
+final class SaveStatus: ObservableObject {
+    static let shared = SaveStatus()
+    @Published var failed = false
+}
+
 extension ModelContext {
     /// Writes to disk now instead of waiting for autosave, so nothing is lost if the app is closed right after.
-    func keep() {
-        do { try save() } catch { print("Saving failed: \(error)") }
+    /// After a failure the changes stay in the context, the user is told, and the next call tries them again.
+    @discardableResult
+    func keep() -> Bool {
+        var failed = false
+        do { try save() } catch {
+            print("Saving failed: \(error)")
+            failed = true
+        }
+        if SaveStatus.shared.failed != failed { SaveStatus.shared.failed = failed }
+        return !failed
     }
 }
 
@@ -112,6 +126,24 @@ final class Garment {
         return fabricNote.isEmpty ? nil : fabrics.first { $0.name == fabricNote }
     }
 
+    /// Garments saved before build 16 know their fabric only by name. This settles which one is meant, once,
+    /// so that a namesake bought later never takes its place. A fabric that is gone stays gone.
+    static func linkOldGarments(context: ModelContext) {
+        let old = ((try? context.fetch(FetchDescriptor<Garment>())) ?? []).filter { $0.fabricCreatedAt == nil && !$0.fabricNote.isEmpty }
+        guard !old.isEmpty,
+              let fabrics = try? context.fetch(FetchDescriptor<Fabric>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])) else { return }
+        for garment in old {
+            let namesakes = fabrics.filter { $0.name == garment.fabricNote }
+            let marked = garment.stashDeducted ? namesakes.first { $0.note == garment.stashMark } : nil
+            let fabric = marked ?? namesakes.first { $0.createdAt <= garment.createdAt } ?? namesakes.first
+            garment.fabricCreatedAt = fabric?.createdAt ?? .distantPast
+        }
+        context.keep()
+    }
+
+    /// The note a fabric gets when this garment takes its metres.
+    private var stashMark: String { "−\(metersUsed.meters) m: \(name)" }
+
     func use(_ fabric: Fabric?, meters: Double) {
         fabricNote = fabric?.name ?? ""
         fabricCreatedAt = fabric?.createdAt
@@ -121,9 +153,12 @@ final class Garment {
     /// Puts a finished garment back on the table and takes its "Gatavs" mark off the calendar.
     func reopen(context: ModelContext) {
         if let finishedAt {
-            let logs = (try? context.fetch(FetchDescriptor<SewLog>())) ?? []
-            if let log = logs.first(where: { $0.kind == .done && $0.date == finishedAt && $0.title == name }) {
-                context.delete(log)
+            let marks = ((try? context.fetch(FetchDescriptor<SewLog>())) ?? []).filter { $0.kind == .done && $0.date == finishedAt }
+            // If the garment was renamed since, its mark is the one that no other garment of that moment owns.
+            let others = ((try? context.fetch(FetchDescriptor<Garment>())) ?? []).filter { $0 !== self && $0.finishedAt == finishedAt }
+            if let mark = marks.first(where: { $0.title == name })
+                ?? marks.first(where: { mark in !others.contains { $0.name == mark.title } }) {
+                context.delete(mark)
             }
         }
         finishedAt = nil
@@ -139,7 +174,7 @@ final class Garment {
         }
         if !stashDeducted, let fabric, metersUsed > 0 {
             fabric.meters = max(0, ((fabric.meters - metersUsed) * 10).rounded() / 10)
-            fabric.note = "−\(metersUsed.meters) m: \(name)"
+            fabric.note = stashMark
             stashDeducted = true
         }
     }

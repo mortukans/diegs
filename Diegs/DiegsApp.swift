@@ -17,6 +17,8 @@ enum AppTab: Hashable { case home, calendar, wardrobe, ideas, journal }
 
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.modelContext) private var context
+    @ObservedObject private var saving = SaveStatus.shared
     @State private var tab: AppTab = .home
     /// Refreshed at midnight and on every return to the app, so "today" and the goal period stay right.
     @State private var now = Date()
@@ -39,9 +41,26 @@ struct RootView: View {
                 .tabItem { Label("Žurnāls", systemImage: "mic") }
                 .tag(AppTab.journal)
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { now = Date() } }
+        .safeAreaInset(edge: .top, spacing: 0) { if saving.failed { notSaved } }
+        .onAppear { Garment.linkOldGarments(context: context) }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            now = Date()
+            if saving.failed { context.keep() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in
             now = Date()
         }
+    }
+
+    private var notSaved: some View {
+        VStack(spacing: 8) {
+            ErrorBanner(message: "Pēdējās izmaiņas vēl nav saglabātas. Atbrīvo vietu telefonā un neaizver aplikāciju.")
+            Button { context.keep() } label: {
+                Text("Saglabāt vēlreiz").font(.subheadline.weight(.bold)).frame(maxWidth: .infinity, minHeight: 44)
+            }
+        }
+        .padding(.horizontal, 20)
+        .background(Theme.ground)
     }
 }
