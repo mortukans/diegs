@@ -14,6 +14,8 @@ final class SpeechRecorder: ObservableObject {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var timer: Timer?
+    /// Results of an earlier recording can still arrive after the next one has begun.
+    private var recordingNumber = 0
 
     /// Latvian first; if the phone can't recognise Latvian, the user is told to type or use keyboard dictation.
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "lv-LV"))
@@ -49,6 +51,7 @@ final class SpeechRecorder: ObservableObject {
             engine.prepare()
             try engine.start()
 
+            recordingNumber += 1
             transcript = ""
             seconds = 0
             isRecording = true
@@ -56,14 +59,15 @@ final class SpeechRecorder: ObservableObject {
                 Task { @MainActor in self?.seconds += 1 }
             }
 
-            task = recognizer.recognitionTask(with: request, resultHandler: Self.makeResultHandler(owner: self))
+            task = recognizer.recognitionTask(with: request, resultHandler: Self.makeResultHandler(owner: self, number: recordingNumber))
         } catch {
             errorMessage = "Neizdevās sākt ierakstu: \(error.localizedDescription)"
             cleanup()
         }
     }
 
-    private func handle(text: String?, finished: Bool) {
+    private func handle(text: String?, finished: Bool, number: Int) {
+        guard number == recordingNumber, isRecording else { return }
         if let text { transcript = text }
         if finished { cleanup() }
     }
@@ -79,11 +83,11 @@ final class SpeechRecorder: ObservableObject {
         { buffer, _ in request.append(buffer) }
     }
 
-    nonisolated private static func makeResultHandler(owner: SpeechRecorder) -> (SFSpeechRecognitionResult?, Error?) -> Void {
+    nonisolated private static func makeResultHandler(owner: SpeechRecorder, number: Int) -> (SFSpeechRecognitionResult?, Error?) -> Void {
         { [weak owner] result, error in
             let text = result?.bestTranscription.formattedString
             let finished = error != nil || (result?.isFinal ?? false)
-            Task { @MainActor in owner?.handle(text: text, finished: finished) }
+            Task { @MainActor in owner?.handle(text: text, finished: finished, number: number) }
         }
     }
 

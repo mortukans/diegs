@@ -48,15 +48,24 @@ struct JournalView: View {
             }
             .background(Theme.ground)
             .scrollDismissesKeyboard(.interactively)
+            // Also when iOS ends the recording by itself (time limit, no sound): what was said is kept.
+            .onChange(of: recorder.isRecording) { was, isNow in if was && !isNow { saveRecording() } }
         }
     }
 
     // MARK: Recording
 
     private var recordCard: some View {
+        VStack(spacing: 8) {
+            recordRow
+            if let message = recorder.errorMessage { ErrorBanner(message: message) }
+        }
+    }
+
+    private var recordRow: some View {
         HStack(spacing: 16) {
             Button {
-                if recorder.isRecording { finishRecording() } else { Task { await recorder.start() } }
+                if recorder.isRecording { recorder.stop() } else { Task { await recorder.start() } }
             } label: {
                 ZStack {
                     Circle().fill(Color(red: 0.89, green: 0.35, blue: 0.24))
@@ -89,15 +98,6 @@ struct JournalView: View {
         .foregroundStyle(.white)
         .padding(18)
         .background(Theme.ink, in: RoundedRectangle(cornerRadius: 24))
-        .overlay(alignment: .bottom) {
-            if let msg = recorder.errorMessage {
-                Text(msg).font(.caption).foregroundStyle(.white)
-                    .padding(8).frame(maxWidth: .infinity)
-                    .background(Theme.thread, in: RoundedRectangle(cornerRadius: 12))
-                    .offset(y: 40)
-            }
-        }
-        .padding(.bottom, recorder.errorMessage == nil ? 0 : 44)
     }
 
     private var typeCard: some View {
@@ -109,6 +109,7 @@ struct JournalView: View {
             if !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
                     context.insert(JournalEntry(text: typed.trimmingCharacters(in: .whitespacesAndNewlines)))
+                    context.keep()
                     typed = ""
                 } label: {
                     Image(systemName: "arrow.up").font(.headline)
@@ -121,12 +122,12 @@ struct JournalView: View {
         }
     }
 
-    private func finishRecording() {
+    private func saveRecording() {
         let seconds = recorder.seconds
-        recorder.stop()
         let text = recorder.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty {
             context.insert(JournalEntry(text: text, durationSec: seconds))
+            context.keep()
         }
     }
 
@@ -138,6 +139,7 @@ struct JournalView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Kopsavilkums").font(Theme.title(19)).foregroundStyle(Theme.ink)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
                 Picker("Periods", selection: $monthly) {
                     Text("Nedēļa").tag(false)
@@ -165,7 +167,7 @@ struct JournalView: View {
                     Text(loading ? "Apkopoju…" : (recap.isEmpty ? "Uztaisīt kopsavilkumu" : "Atjaunot kopsavilkumu"))
                 }
                 .font(.subheadline.weight(.bold))
-                .frame(maxWidth: .infinity).frame(height: 44)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundStyle(Theme.thread)
                 .background(Theme.threadSoft, in: RoundedRectangle(cornerRadius: 14))
             }
@@ -173,8 +175,6 @@ struct JournalView: View {
         }
         .card()
     }
-
-    private struct RecapResponse: Decodable { let points: [RecapPoint] }
 
     private func makeRecap() async {
         let isMonthly = monthly
@@ -229,8 +229,8 @@ struct JournalView: View {
                 system: "Tu esi atbalstoša šūšanas dienasgrāmatas palīdze. Atbildi latviski.",
                 content: [ClaudeClient.text(prompt)],
                 schema: schema)
-            let response = try JSONDecoder().decode(RecapResponse.self, from: data)
-            let json = String(data: try JSONEncoder().encode(response.points), encoding: .utf8) ?? ""
+            let points = try AIAnswer.recap(from: data)
+            let json = String(data: try JSONEncoder().encode(points), encoding: .utf8) ?? ""
             if isMonthly { recapMonthJSON = json } else { recapWeekJSON = json }
         } catch {
             errorMessage = error.localizedDescription
@@ -247,7 +247,7 @@ struct JournalView: View {
             ForEach(entries) { e in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(LV.format(e.date, "EEEEdMMM").capitalized).font(.caption.weight(.bold)).foregroundStyle(Theme.ink)
+                        Text(LV.day(e.date, "EEEEdMMM")).font(.caption.weight(.bold)).foregroundStyle(Theme.ink)
                         Spacer()
                         if e.durationSec > 0 {
                             Label(timeString(e.durationSec), systemImage: "waveform").font(.caption).foregroundStyle(Theme.muted)
@@ -258,7 +258,7 @@ struct JournalView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .card(padding: 14, radius: 18)
                 .contextMenu {
-                    Button("Dzēst", role: .destructive) { context.delete(e) }
+                    Button("Dzēst", role: .destructive) { context.delete(e); context.keep() }
                 }
             }
         }
