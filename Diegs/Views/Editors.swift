@@ -301,6 +301,8 @@ struct FabricEditor: View {
                           ClaudeClient.text("Kāds audums ir šajā bildē? Novērtē veidu, krāsu, tipisko platumu un kam tas der.")],
                 schema: schema)
             let r = try AIAnswer.decode(AIAnswer.Recognition.self, from: data)
+            // Another photo was chosen while the AI was looking at this one.
+            guard self.photo == photo else { return }
             if name.isEmpty || aiDone { name = r.name }
             kind = r.kind
             color = r.color
