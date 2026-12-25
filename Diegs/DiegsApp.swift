@@ -9,7 +9,8 @@ struct DiegsApp: App {
                 .tint(Theme.thread)
                 .preferredColorScheme(.light)
         }
-        .modelContainer(for: [Garment.self, Fabric.self, SewLog.self, JournalEntry.self, SavedIdea.self])
+        // Every change is saved with keep(), which also explains why there is no autosave.
+        .modelContainer(for: [Garment.self, Fabric.self, SewLog.self, JournalEntry.self, SavedIdea.self], isAutosaveEnabled: false)
     }
 }
 

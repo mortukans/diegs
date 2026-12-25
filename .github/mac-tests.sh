@@ -25,7 +25,7 @@ done
 
 # A tiny disk that a test fills up completely.
 mkdir "$WORK/disk"
-hdiutil create -quiet -size 12m -fs HFS+ -volname DiegsFull "$WORK/small.dmg" \
+hdiutil create -quiet -size 60m -fs HFS+ -volname DiegsFull "$WORK/small.dmg" \
   && hdiutil attach -quiet -nobrowse -mountpoint "$WORK/disk" "$WORK/small.dmg" || exit 1
 
 cd "$ROOT"

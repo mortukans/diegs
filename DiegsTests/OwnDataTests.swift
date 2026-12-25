@@ -202,6 +202,7 @@ final class OwnDataTests: XCTestCase {
         garment.use(fabric, meters: 1)
         garment.finish(on: Date(), fabric: fabric, context: context)
         context.keep()
+        context.keep()
         XCTAssertTrue(context.hasChanges, "nothing was thrown away")
         XCTAssertTrue(SaveStatus.shared.failed, "the user is told")
         XCTAssertEqual(try all(Garment.self, open(try snapshot(disk, "full")).mainContext).count, 0, "the disk really was full")
@@ -210,7 +211,7 @@ final class OwnDataTests: XCTestCase {
         context.keep()
         XCTAssertFalse(SaveStatus.shared.failed)
         let c = try open(try snapshot(disk, "roomy")).mainContext
-        XCTAssertEqual(try all(Garment.self, c).map(\.photo), [Self.photo(7)])
+        XCTAssertEqual(try all(Garment.self, c).map(\.photo), [Self.photo(7)], "written once, although it was tried twice before")
         XCTAssertEqual(try all(Fabric.self, c).map(\.meters), [2])
         XCTAssertEqual(try all(SewLog.self, c).count, 1)
     }

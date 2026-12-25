@@ -13,12 +13,28 @@ extension ModelContext {
     @discardableResult
     func keep() -> Bool {
         var failed = false
-        do { try save() } catch {
-            print("Saving failed: \(error)")
-            failed = true
+        if hasChanges {
+            // SwiftData must not even try on a full phone: after a failed save, the next good one
+            // writes every new entry twice. For the same reason autosave is off (DiegsApp).
+            if hasRoom {
+                do { try save() } catch {
+                    print("Saving failed: \(error)")
+                    failed = true
+                }
+            } else {
+                failed = true
+            }
         }
         if SaveStatus.shared.failed != failed { SaveStatus.shared.failed = failed }
         return !failed
+    }
+
+    /// A photo takes up to about 1.5 MB; the rest is a margin for the database's own files.
+    private var hasRoom: Bool {
+        guard let store = container.configurations.first, !store.isStoredInMemoryOnly else { return true }
+        let folder = URL(fileURLWithPath: store.url.deletingLastPathComponent().path)
+        guard let free = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity else { return true }
+        return free > 20_000_000
     }
 }
 
