@@ -2,6 +2,8 @@ import SwiftUI
 import SwiftData
 
 struct WardrobeView: View {
+    let now: Date
+
     enum WardrobeSection: String { case garments, fabrics }
 
     @Query(sort: \Garment.createdAt, order: .reverse) private var garments: [Garment]
@@ -112,7 +114,7 @@ struct WardrobeView: View {
     }
 
     private var yearCard: some View {
-        let year = cal.component(.year, from: Date())
+        let year = cal.component(.year, from: now)
         let finished = garments.compactMap(\.finishedAt).filter { cal.component(.year, from: $0) == year }
         let perMonth = (1...12).map { m in finished.filter { cal.component(.month, from: $0) == m }.count }
         let maxCount = max(perMonth.max() ?? 1, 1)
@@ -165,7 +167,7 @@ struct WardrobeView: View {
     private func garmentMeta(_ g: Garment) -> String {
         var parts: [String] = []
         if !g.fabricNote.isEmpty { parts.append(g.metersUsed > 0 ? "\(g.fabricNote) \(g.metersUsed.meters) m" : g.fabricNote) }
-        if let d = g.finishedAt { parts.append(LV.format(d, "dMMM")) }
+        if let d = g.finishedAt { parts.append(LV.day(d, "dMMM", now: now)) }
         return parts.isEmpty ? g.category.title : parts.joined(separator: " · ")
     }
 
@@ -209,8 +211,10 @@ struct WardrobeView: View {
                     .card()
             }
 
-            ForEach(shown) { f in
-                Button { editFabric = f } label: { fabricRow(f) }.buttonStyle(.plain)
+            LazyVStack(spacing: 14) {
+                ForEach(shown) { f in
+                    Button { editFabric = f } label: { fabricRow(f) }.buttonStyle(.plain)
+                }
             }
         }
     }

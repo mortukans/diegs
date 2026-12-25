@@ -5,9 +5,16 @@ struct CalendarView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \SewLog.date) private var logs: [SewLog]
 
-    @State private var month = Date()
-    @State private var selected = Date()
+    let now: Date
+    @State private var month: Date
+    @State private var selected: Date
     @State private var adding = false
+
+    init(now: Date) {
+        self.now = now
+        _month = State(initialValue: now)
+        _selected = State(initialValue: now)
+    }
 
     private var cal: Calendar { LV.calendar }
 
@@ -46,6 +53,13 @@ struct CalendarView: View {
                 .padding(.bottom, 24)
             }
             .background(Theme.ground)
+            .onChange(of: now) { old, new in
+                // A new day has begun: follow it, unless another day was picked.
+                if !cal.isDate(old, inSameDayAs: new), cal.isDate(selected, inSameDayAs: old) {
+                    selected = new
+                    month = new
+                }
+            }
             .sheet(isPresented: $adding) { LogEditor(date: selected, kind: .sewn) }
         }
     }
@@ -54,8 +68,9 @@ struct CalendarView: View {
         HStack {
             let m = cal.component(.month, from: month) - 1
             let y = cal.component(.year, from: month)
-            Text(cal.component(.year, from: Date()) == y ? LV.monthNames[m] : "\(LV.monthNames[m]) \(y)")
+            Text(cal.component(.year, from: now) == y ? LV.monthNames[m] : "\(LV.monthNames[m]) \(y)")
                 .font(Theme.title(32)).foregroundStyle(Theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.6)
             Spacer()
             monthButton("chevron.left", "Iepriekšējais mēnesis", -1)
             monthButton("chevron.right", "Nākamais mēnesis", 1)
@@ -89,7 +104,7 @@ struct CalendarView: View {
     private func stat(_ value: String, _ label: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(value).font(Theme.title(22)).foregroundStyle(color)
-            Text(label).font(.caption).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Text(label).font(.caption).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 12, radius: 16)
@@ -125,8 +140,8 @@ struct CalendarView: View {
         let dayLogs = logs.filter { cal.isDate($0.date, inSameDayAs: day) }
         let done = dayLogs.contains { $0.kind == .done }
         let isSelected = cal.isDate(day, inSameDayAs: selected)
-        let isToday = cal.isDateInToday(day)
-        let isFuture = day > Date()
+        let isToday = cal.isDate(day, inSameDayAs: now)
+        let isFuture = day > now
         let dots = Array(Set(dayLogs.filter { $0.kind != .done }.map(\.kind))).sorted { $0.rawValue < $1.rawValue }
         let fg: Color = isSelected || done ? .white : (isFuture ? Theme.muted : Theme.ink)
 
@@ -153,13 +168,14 @@ struct CalendarView: View {
     private var dayDetail: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(LV.format(selected, "dMMMM") + (cal.isDateInToday(selected) ? " · šodien" : ""))
+                Text(LV.day(selected, "dMMMM", now: now) + (cal.isDate(selected, inSameDayAs: now) ? " · šodien" : ""))
                     .font(.headline).foregroundStyle(Theme.ink)
                 Spacer()
                 Button { adding = true } label: {
                     Label("Pievienot", systemImage: "plus")
                         .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 14).frame(height: 36)
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 14).frame(minHeight: 36)
                         .background(Theme.ink, in: Capsule())
                         .foregroundStyle(.white)
                 }
@@ -175,7 +191,7 @@ struct CalendarView: View {
                     Text(log.kind.title)
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.white)
-                        .frame(width: 70).padding(.vertical, 5)
+                        .padding(.horizontal, 8).frame(minWidth: 70).padding(.vertical, 5)
                         .background(Theme.color(for: log.kind), in: Capsule())
                     VStack(alignment: .leading, spacing: 2) {
                         Text(log.title).font(.subheadline.weight(.bold)).foregroundStyle(Theme.ink)
@@ -187,7 +203,7 @@ struct CalendarView: View {
                 }
                 .card(padding: 12, radius: 16)
                 .contextMenu {
-                    Button("Dzēst", role: .destructive) { context.delete(log) }
+                    Button("Dzēst", role: .destructive) { context.delete(log); context.keep() }
                 }
             }
         }

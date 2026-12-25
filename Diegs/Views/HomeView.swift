@@ -3,6 +3,7 @@ import SwiftData
 
 struct HomeView: View {
     @Binding var tab: AppTab
+    let now: Date
     @Query(sort: \Garment.createdAt, order: .reverse) private var garments: [Garment]
     @Query(sort: \SewLog.date, order: .reverse) private var logs: [SewLog]
     @Query(sort: \SavedIdea.createdAt, order: .reverse) private var ideas: [SavedIdea]
@@ -16,7 +17,6 @@ struct HomeView: View {
     @State private var showGoal = false
 
     private var cal: Calendar { LV.calendar }
-    private var now: Date { Date() }
 
     private var doneInPeriod: Int {
         let span = period.interval(containing: now)
@@ -74,7 +74,7 @@ struct HomeView: View {
     private var header: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(LV.format(now, "EEEEdMMMM").capitalized)
+                Text(LV.day(now, "EEEEdMMMM", now: now))
                     .font(.subheadline).foregroundStyle(Theme.muted)
                 Text(greeting).font(Theme.title(32)).foregroundStyle(Theme.ink)
             }
@@ -85,7 +85,7 @@ struct HomeView: View {
                     .foregroundStyle(Theme.thread)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(.white, in: Capsule())
-                    .accessibilityLabel("\(streak) nedēļas pēc kārtas")
+                    .accessibilityLabel(streak % 10 == 1 && streak % 100 != 11 ? "\(streak) nedēļa pēc kārtas" : "\(streak) nedēļas pēc kārtas")
             }
         }
     }
@@ -170,6 +170,7 @@ struct HomeView: View {
     private func step(_ title: String, _ on: Bool) -> some View {
         Text(title)
             .font(.caption2.weight(.medium))
+            .lineLimit(1).minimumScaleFactor(0.5)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .foregroundStyle(on ? Theme.sage : Theme.muted)
             .background(on ? Theme.sageSoft : Theme.ground, in: Capsule())
@@ -186,7 +187,7 @@ struct HomeView: View {
             Button { newGarment = true } label: {
                 Label("Sākt jaunu tērpu", systemImage: "plus")
                     .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity).frame(height: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(Theme.ink)
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [5])))
             }
