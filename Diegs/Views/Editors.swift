@@ -21,7 +21,9 @@ struct GarmentEditor: View {
     @State private var meters: Double = 0
     @State private var loaded = false
 
-    private var alreadyDeducted: Bool { garment?.stashDeducted ?? false }
+    @State private var alreadyDeducted = false
+    /// The fabric was deleted from the stash; its name stays with the garment.
+    @State private var fabricGone = false
 
     var body: some View {
         NavigationStack {
@@ -87,9 +89,10 @@ struct GarmentEditor: View {
                     if let garment {
                         Button(role: .destructive) {
                             context.delete(garment)
+                            context.keep()
                             dismiss()
                         } label: {
-                            Text("Dzēst tērpu").frame(maxWidth: .infinity).frame(height: 44)
+                            Text("Dzēst tērpu").frame(maxWidth: .infinity, minHeight: 44)
                         }
                     }
                 }
@@ -120,7 +123,10 @@ struct GarmentEditor: View {
             isCut = g.isCut
             isSewn = g.isSewn
             meters = g.metersUsed
-            fabricID = fabrics.first(where: { $0.name == g.fabricNote })?.persistentModelID
+            alreadyDeducted = g.stashDeducted
+            let fabric = g.fabric(in: fabrics)
+            fabricID = fabric?.persistentModelID
+            fabricGone = fabric == nil && !g.fabricNote.isEmpty
         }
         if finishNow { status = .done }
     }
@@ -131,6 +137,7 @@ struct GarmentEditor: View {
             g = Garment(name: name, category: category)
             context.insert(g)
         }
+        if status == .inProgress { g.reopen(context: context) }
         g.name = name.trimmingCharacters(in: .whitespaces)
         g.category = category
         g.photo = photo
@@ -138,17 +145,12 @@ struct GarmentEditor: View {
         g.isSewn = isSewn
 
         let fabric = fabrics.first(where: { $0.persistentModelID == fabricID })
-        if !g.stashDeducted {
-            g.fabricNote = fabric?.name ?? ""
-            g.metersUsed = fabric == nil ? 0 : meters
-        }
+        if !g.stashDeducted, fabric != nil || !fabricGone { g.use(fabric, meters: meters) }
 
         if status != .inProgress {
             g.finish(on: Date(), as: status, fabric: fabric, context: context)
-        } else {
-            g.status = .inProgress
-            g.finishedAt = nil
         }
+        context.keep()
         dismiss()
     }
 }
@@ -188,7 +190,7 @@ struct FabricEditor: View {
                                 Text(recognizing ? "AI skatās bildi…" : "Atpazīt audumu no foto")
                             }
                             .font(.subheadline.weight(.bold))
-                            .frame(maxWidth: .infinity).frame(height: 46)
+                            .frame(maxWidth: .infinity, minHeight: 46)
                             .foregroundStyle(.white)
                             .background(photo == nil ? Theme.muted : Theme.thread, in: RoundedRectangle(cornerRadius: 14))
                         }
@@ -218,9 +220,10 @@ struct FabricEditor: View {
                     if let fabric {
                         Button(role: .destructive) {
                             context.delete(fabric)
+                            context.keep()
                             dismiss()
                         } label: {
-                            Text("Dzēst audumu").frame(maxWidth: .infinity).frame(height: 44)
+                            Text("Dzēst audumu").frame(maxWidth: .infinity, minHeight: 44)
                         }
                     }
                 }
@@ -263,22 +266,15 @@ struct FabricEditor: View {
             context.insert(f)
             context.insert(SewLog(kind: .found, title: name.trimmingCharacters(in: .whitespaces), note: "\(meters.meters) m pievienoti krājumiem"))
         }
-        f.name = name.trimmingCharacters(in: .whitespaces)
+        f.rename(to: name.trimmingCharacters(in: .whitespaces), context: context)
         f.kind = kind
         f.color = color
         f.meters = meters
         f.widthCm = widthCm
         f.goodFor = goodFor
         f.photo = photo
+        context.keep()
         dismiss()
-    }
-
-    private struct Recognition: Decodable {
-        let name: String
-        let kind: String
-        let color: String
-        let width_cm: Int
-        let good_for: String
     }
 
     private func recognize() async {
@@ -304,11 +300,11 @@ struct FabricEditor: View {
                 content: [ClaudeClient.image(jpeg: small),
                           ClaudeClient.text("Kāds audums ir šajā bildē? Novērtē veidu, krāsu, tipisko platumu un kam tas der.")],
                 schema: schema)
-            let r = try JSONDecoder().decode(Recognition.self, from: data)
+            let r = try AIAnswer.decode(AIAnswer.Recognition.self, from: data)
             if name.isEmpty || aiDone { name = r.name }
             kind = r.kind
             color = r.color
-            widthCm = min(320, max(50, r.width_cm))
+            widthCm = r.width
             goodFor = r.good_for
             aiDone = true
         } catch {

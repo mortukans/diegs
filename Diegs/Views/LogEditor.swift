@@ -13,7 +13,7 @@ struct LogEditor: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Garment.createdAt, order: .reverse) private var garments: [Garment]
-    @Query private var fabrics: [Fabric]
+    @Query(sort: \Fabric.createdAt, order: .reverse) private var fabrics: [Fabric]
 
     let date: Date
     @State var kind: LogKind
@@ -49,7 +49,7 @@ struct LogEditor: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(LV.format(date, "EEEEdMMMM").capitalized)
+                    Text(LV.day(date, "EEEEdMMMM"))
                         .font(.headline).foregroundStyle(Theme.ink)
 
                     VStack(spacing: 8) {
@@ -222,6 +222,7 @@ struct LogEditor: View {
 
         if kind == .found || choice == .other {
             context.insert(SewLog(date: when, kind: kind, title: trimmedTitle, note: note))
+            context.keep()
             dismiss()
             return
         }
@@ -236,12 +237,13 @@ struct LogEditor: View {
 
         if kind == .done {
             garment.photo = photo
-            garment.finish(on: when, fabric: fabrics.first { $0.name == garment.fabricNote }, context: context)
+            garment.finish(on: when, fabric: garment.fabric(in: fabrics), context: context)
         } else {
             garment.isCut = isCut
             garment.isSewn = isSewn
             context.insert(SewLog(date: when, kind: .sewn, title: garment.name, note: note))
         }
+        context.keep()
         dismiss()
     }
 }

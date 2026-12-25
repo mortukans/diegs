@@ -1,6 +1,13 @@
 import Foundation
 import SwiftData
 
+extension ModelContext {
+    /// Writes to disk now instead of waiting for autosave, so nothing is lost if the app is closed right after.
+    func keep() {
+        do { try save() } catch { print("Saving failed: \(error)") }
+    }
+}
+
 enum GarmentCategory: String, CaseIterable, Identifiable, Codable {
     case kleita, bikses, svarki, krekls, dzemperis, zakete, cits
     var id: String { rawValue }
@@ -74,6 +81,8 @@ final class Garment {
     var isCut: Bool = false
     var isSewn: Bool = false
     var fabricNote: String = ""
+    /// `createdAt` of the chosen fabric: two fabrics may share a name. Nil in garments saved before build 16.
+    var fabricCreatedAt: Date?
     var metersUsed: Double = 0
     /// True once `metersUsed` has been taken off the fabric stash, so it never happens twice.
     var stashDeducted: Bool = false
@@ -95,6 +104,30 @@ final class Garment {
     var progress: Double {
         if status != .inProgress { return 1 }
         return (isCut ? 0.3 : 0) + (isSewn ? 0.4 : 0)
+    }
+
+    /// The stash fabric this garment is made from.
+    func fabric(in fabrics: [Fabric]) -> Fabric? {
+        if let fabricCreatedAt { return fabrics.first { $0.createdAt == fabricCreatedAt } }
+        return fabricNote.isEmpty ? nil : fabrics.first { $0.name == fabricNote }
+    }
+
+    func use(_ fabric: Fabric?, meters: Double) {
+        fabricNote = fabric?.name ?? ""
+        fabricCreatedAt = fabric?.createdAt
+        metersUsed = fabric == nil ? 0 : meters
+    }
+
+    /// Puts a finished garment back on the table and takes its "Gatavs" mark off the calendar.
+    func reopen(context: ModelContext) {
+        if let finishedAt {
+            let logs = (try? context.fetch(FetchDescriptor<SewLog>())) ?? []
+            if let log = logs.first(where: { $0.kind == .done && $0.date == finishedAt && $0.title == name }) {
+                context.delete(log)
+            }
+        }
+        finishedAt = nil
+        status = .inProgress
     }
 
     /// Marks the garment finished, logs it once, and takes the used metres off `fabric` once.
@@ -128,6 +161,18 @@ final class Fabric {
         self.name = name
         self.kind = kind
         self.meters = meters
+    }
+
+    /// Renames the fabric in the garments made from it too, so they don't lose it.
+    func rename(to newName: String, context: ModelContext) {
+        guard newName != name else { return }
+        let newestFirst = SortDescriptor(\Fabric.createdAt, order: .reverse)
+        let fabrics = (try? context.fetch(FetchDescriptor(sortBy: [newestFirst]))) ?? []
+        for garment in (try? context.fetch(FetchDescriptor<Garment>())) ?? [] where garment.fabric(in: fabrics) === self {
+            garment.fabricNote = newName
+            garment.fabricCreatedAt = createdAt
+        }
+        name = newName
     }
 }
 
