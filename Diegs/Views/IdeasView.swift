@@ -34,7 +34,7 @@ struct IdeasView: View {
                     }
                     .padding(.top, 8)
 
-                    Label("Ņemu vērā tavu skapi (\(garments.count) tērpi) un audumu krājumus (\(stashMeters.meters) m).",
+                    Label("Ņemu vērā tavu skapi (\(garments.count) \(Goal.garments(garments.count))) un audumu krājumus (\(stashMeters.meters) m).",
                           systemImage: "sparkles")
                         .font(.footnote).foregroundStyle(Theme.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,7 +59,7 @@ struct IdeasView: View {
                                 Text(loading ? "Domāju…" : "Ģenerēt idejas: \(category.plural.lowercased())")
                             }
                             .font(.subheadline.weight(.bold))
-                            .frame(maxWidth: .infinity).frame(height: 48)
+                            .frame(maxWidth: .infinity, minHeight: 48)
                             .foregroundStyle(.white)
                             .background(Theme.ink, in: RoundedRectangle(cornerRadius: 14))
                         }
@@ -77,7 +77,8 @@ struct IdeasView: View {
                             .card()
                     }
 
-                    ForEach(shown) { idea in ideaCard(idea) }
+                    // Lazy: every sketch is a web view.
+                    LazyVStack(spacing: 14) { ForEach(shown) { idea in ideaCard(idea) } }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
@@ -104,17 +105,17 @@ struct IdeasView: View {
                 }
             }
             HStack(spacing: 8) {
-                Button { idea.isSaved.toggle() } label: {
+                Button { idea.isSaved.toggle(); context.keep() } label: {
                     Text(idea.isSaved ? "Saglabāts ✓" : "Saglabāt")
                         .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity).frame(height: 46)
+                        .frame(maxWidth: .infinity, minHeight: 46)
                         .foregroundStyle(Theme.ink)
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
                 }
-                Button { idea.isPlanned.toggle(); if idea.isPlanned { idea.isSaved = true } } label: {
+                Button { idea.isPlanned.toggle(); if idea.isPlanned { idea.isSaved = true }; context.keep() } label: {
                     Text(idea.isPlanned ? "Šīs nedēļas plānā ✓" : "Šūt šonedēļ")
                         .font(.subheadline.weight(.bold))
-                        .frame(maxWidth: .infinity).frame(height: 46)
+                        .frame(maxWidth: .infinity, minHeight: 46)
                         .foregroundStyle(.white)
                         .background(idea.isPlanned ? Theme.sage : Theme.ink, in: RoundedRectangle(cornerRadius: 14))
                 }
@@ -123,7 +124,7 @@ struct IdeasView: View {
         }
         .card()
         .contextMenu {
-            Button("Dzēst ideju", role: .destructive) { context.delete(idea) }
+            Button("Dzēst ideju", role: .destructive) { context.delete(idea); context.keep() }
         }
     }
 
@@ -148,7 +149,7 @@ struct IdeasView: View {
                 Label("Uzzīmēt skici", systemImage: "paintbrush.pointed")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.ink)
-                    .frame(maxWidth: .infinity).frame(height: 56)
+                    .frame(maxWidth: .infinity, minHeight: 56)
                     .background(Theme.ground, in: RoundedRectangle(cornerRadius: 16))
             }
             .buttonStyle(.plain)
@@ -162,8 +163,6 @@ struct IdeasView: View {
     }
 
     // MARK: AI
-
-    private struct Sketch: Decodable { let svg: String }
 
     private func draw(_ idea: SavedIdea) async {
         let id = idea.persistentModelID
@@ -196,29 +195,14 @@ struct IdeasView: View {
                 content: [ClaudeClient.text(prompt)],
                 schema: schema,
                 effort: "low")
-            guard let svg = try? JSONDecoder().decode(Sketch.self, from: data).svg,
-                  let start = svg.range(of: "<svg"),
-                  let end = svg.range(of: "</svg>", options: .backwards),
-                  start.lowerBound < end.lowerBound else { throw ClaudeClient.ClaudeError.badResponse }
+            let svg = try AIAnswer.svg(from: data)
             // The idea may have been deleted while the sketch was being drawn.
             guard !idea.isDeleted, idea.modelContext != nil else { return }
-            idea.sketchSVG = String(svg[start.lowerBound..<end.upperBound])
+            idea.sketchSVG = svg
+            context.keep()
         } catch {
             sketchErrors[id] = error.localizedDescription
         }
-    }
-
-    private struct IdeaList: Decodable {
-        struct Item: Decodable {
-            let title: String
-            let why: String
-            let level: String
-            let time: String
-            let fabric: String
-            let uses_stash: Bool
-            let photo_query: String
-        }
-        let ideas: [Item]
     }
 
     private func generate() async {
@@ -277,15 +261,13 @@ struct IdeasView: View {
                 content: [ClaudeClient.text(prompt)],
                 schema: schema,
                 effort: "medium")
-            guard let list = try? JSONDecoder().decode(IdeaList.self, from: data), !list.ideas.isEmpty else {
-                throw ClaudeClient.ClaudeError.badResponse
-            }
+            let items = try AIAnswer.ideas(from: data)
             // Drop old ideas of this category that the user did not keep.
             for old in ideas where old.category == category && !old.isSaved && !old.isPlanned {
                 context.delete(old)
             }
             var fresh: [SavedIdea] = []
-            for i in list.ideas.prefix(3) {
+            for i in items {
                 let idea = SavedIdea(title: i.title, category: category, why: i.why, level: i.level,
                                      time: i.time, fabric: i.fabric, usesStash: i.uses_stash)
                 idea.photoQuery = i.photo_query

@@ -10,6 +10,9 @@ struct ClaudeClient {
         case network(URLError)
         case refused
         case truncated
+        /// `own` is false when the key baked into the test build was used.
+        case badKey(own: Bool)
+        case usedUp(own: Bool)
         case badResponse
 
         var errorDescription: String? {
@@ -22,15 +25,18 @@ struct ClaudeClient {
                 default: return "Savienojums pārtrūka. Pamēģini vēlreiz un neaizver aplikāciju, kamēr AI domā."
                 }
             case .http(let code, let message):
-                if code == 402 || message.localizedCaseInsensitiveContains("credit balance") {
-                    return "Anthropic kontā beidzies kredīts. Papildini to console.anthropic.com → Billing."
-                }
                 switch code {
-                case 401: return "API atslēga nav derīga. Pārbaudi to iestatījumos."
                 case 429: return "Pārāk daudz pieprasījumu. Pamēģini pēc brīža."
-                case 529, 503: return "Claude šobrīd ir pārslogots. Pamēģini pēc brīža."
+                case 413: return "Bilde vai teksts ir par lielu. Pamēģini ar mazāku."
+                case 500...: return "Claude šobrīd ir pārslogots. Pamēģini pēc brīža."
                 default: return "Kļūda (\(code)): \(message)"
                 }
+            case .badKey(let own):
+                return own ? "API atslēga nav derīga. Pārbaudi to iestatījumos."
+                    : "Testa versijas AI atslēga vairs nestrādā. Pasaki to aplikācijas autoram vai ievadi savu atslēgu iestatījumos."
+            case .usedUp(let own):
+                return own ? "Claude kontā beidzies kredīts vai sasniegts tēriņu limits. Pārbaudi to console.anthropic.com → Billing."
+                    : "Testa versijas AI limits ir iztērēts. Pasaki to aplikācijas autoram vai ievadi savu atslēgu iestatījumos."
             case .refused: return "AI atteicās atbildēt uz šo pieprasījumu."
             case .truncated: return "Atbilde bija par garu. Pamēģini vēlreiz."
             case .badResponse: return "Neizdevās nolasīt AI atbildi. Pamēģini vēlreiz."
@@ -47,7 +53,8 @@ struct ClaudeClient {
                      schema: [String: Any],
                      effort: String = "low") async throws -> Data {
         // Own key (Settings) wins; otherwise the test-build key baked in by CI.
-        guard let key = Keychain.apiKey ?? BundledKey.value, !key.isEmpty else { throw ClaudeError.noKey }
+        let ownKey = Keychain.apiKey
+        guard let key = ownKey ?? BundledKey.value, !key.isEmpty else { throw ClaudeError.noKey }
 
         let body: [String: Any] = [
             "model": model,
@@ -71,26 +78,43 @@ struct ClaudeClient {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, status) = try await send(request)
+        return try answer(from: data, status: status, ownKey: ownKey != nil)
+    }
+
+    /// Takes the answer text out of an API response, or throws an error the user can understand.
+    static func answer(from data: Data, status: Int, ownKey: Bool) throws -> Data {
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
 
         guard status == 200, let object else {
-            let message = ((object?["error"] as? [String: Any])?["message"] as? String) ?? "nezināma kļūda"
+            let error = object?["error"] as? [String: Any]
+            let message = (error?["message"] as? String) ?? "nezināma kļūda"
+            let detail = (error?["details"] as? [String: Any])?["error_code"] as? String
+            if status == 401 { throw ClaudeError.badKey(own: ownKey) }
+            // Out of credit and spend limits arrive as 400, 402 or 429, depending on the kind of limit.
+            if status == 402 || detail == "enforced_spend_limit_reached"
+                || message.localizedCaseInsensitiveContains("credit balance")
+                || message.localizedCaseInsensitiveContains("usage limits") {
+                throw ClaudeError.usedUp(own: ownKey)
+            }
             throw ClaudeError.http(status, message)
         }
 
         switch object["stop_reason"] as? String {
         case "refusal": throw ClaudeError.refused
-        case "max_tokens": throw ClaudeError.truncated
+        case "max_tokens", "model_context_window_exceeded": throw ClaudeError.truncated
         default: break
         }
 
         let blocks = object["content"] as? [[String: Any]] ?? []
-        let text = blocks
-            .filter { ($0["type"] as? String) == "text" }
-            .compactMap { $0["text"] as? String }
-            .joined()
-        guard let out = text.data(using: .utf8), !text.isEmpty else { throw ClaudeError.badResponse }
-        return out
+        // When another model takes over halfway, its part comes after a "fallback" block. Usually the parts
+        // join up; if they don't, the last model's own text is the answer.
+        let lastPart = blocks.split(omittingEmptySubsequences: false) { ($0["type"] as? String) == "fallback" }.last.map(Array.init) ?? []
+        for part in [blocks, lastPart] {
+            let out = Data(part.filter { ($0["type"] as? String) == "text" }
+                .compactMap { $0["text"] as? String }.joined().utf8)
+            if (try? JSONSerialization.jsonObject(with: out)) is [String: Any] { return out }
+        }
+        throw ClaudeError.badResponse
     }
 
     /// Sends the request, trying again after a dropped connection or a busy server.
