@@ -1,0 +1,6 @@
+Labojumi:
+• Tērpu un audumu bildes vairs nelien ārpus rāmja, saraksti ar daudz bildēm patērē mazāk atmiņas.
+• Pēc pusnakts un Jaunajā gadā kalendārs un mērķis paši pāriet uz jauno dienu.
+• Pārdēvēts audums paliek piesaistīts tērpam; divus audumus ar vienādu nosaukumu vairs nesajauc.
+• Saprotamāki paziņojumi, ja AI atslēga nestrādā vai limits iztērēts.
+Pamēģini: pievieno tērpu ar foto, izvēlies audumu, atzīmē kā gatavu un pārbaudi atlikušos metrus.

@@ -81,7 +81,7 @@ platform :ios do
       api_key: api_key, ipa: "build/Diegs.ipa",
       skip_waiting_for_build_processing: true,
       distribute_external: false,
-      changelog: "Automātisks būvējums ##{ENV['BUILD_NUMBER']}",
+      changelog: File.read(["whats_new.txt", "fastlane/whats_new.txt"].find { |f| File.exist?(f) }),
     )
   end
 end
