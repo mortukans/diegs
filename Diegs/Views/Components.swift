@@ -10,10 +10,11 @@ struct PhotoInput: View {
 
     @State private var item: PhotosPickerItem?
     @State private var showCamera = false
+    @State private var failed = false
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            PhotoTile(data: data, symbol: "camera", tint: Color(white: 0.91), radius: 22)
+            PhotoTile(data: data, symbol: "camera", tint: Color(white: 0.91), radius: 22, maxSide: 1600)
                 .frame(height: height)
                 .frame(maxWidth: .infinity)
                 .overlay {
@@ -50,9 +51,16 @@ struct PhotoInput: View {
                 if let raw = try? await newItem.loadTransferable(type: Data.self),
                    let image = UIImage(data: raw) {
                     data = ImageUtil.jpeg(image)
+                } else {
+                    failed = true
                 }
                 item = nil
             }
+        }
+        .alert("Neizdevās ielādēt bildi", isPresented: $failed) {
+            Button("Labi", role: .cancel) {}
+        } message: {
+            Text("Ja bilde glabājas iCloud, vajadzīgs internets. Pamēģini vēlreiz vai izvēlies citu.")
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in

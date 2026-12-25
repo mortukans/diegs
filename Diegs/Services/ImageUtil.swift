@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 
 enum ImageUtil {
@@ -12,6 +13,34 @@ enum ImageUtil {
             image.draw(in: CGRect(origin: .zero, size: target))
         }
         return resized.jpegData(compressionQuality: quality)
+    }
+
+    private static let thumbnails: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 80_000_000
+        return cache
+    }()
+
+    /// A small decoded copy for lists: full photos of a whole wardrobe would not fit in memory.
+    static func thumbnail(_ data: Data, maxSide: Int) -> UIImage? {
+        var hasher = Hasher()
+        hasher.combine(data.count)
+        hasher.combine(data.dropFirst(data.count / 2).prefix(64).map { $0 })
+        hasher.combine(data.suffix(64).map { $0 })
+        let key = "\(hasher.finalize())-\(maxSide)" as NSString
+        if let hit = thumbnails.object(forKey: key) { return hit }
+
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxSide
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: small)
+        thumbnails.setObject(image, forKey: key, cost: small.bytesPerRow * small.height)
+        return image
     }
 
     /// A smaller copy for sending to the AI.

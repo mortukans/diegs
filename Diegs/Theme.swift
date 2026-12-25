@@ -51,7 +51,7 @@ struct Chip: View {
             Text(label)
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 16)
-                .frame(height: 38)
+                .frame(minHeight: 38)
                 .foregroundStyle(selected ? .white : Theme.ink)
                 .background(selected ? tint : .white, in: Capsule())
                 .overlay(Capsule().stroke(selected ? tint : Theme.line, lineWidth: 1))
@@ -67,11 +67,12 @@ struct PhotoTile: View {
     var symbol: String = "camera"
     var tint: Color = Theme.sageSoft
     var radius: CGFloat = 14
+    var maxSide = 800
 
     var body: some View {
-        ZStack {
-            tint
-            if let data, let image = UIImage(data: data) {
+        // The photo is an overlay so that it is cropped to the tile instead of growing over its neighbours.
+        tint.overlay {
+            if let data, let image = ImageUtil.thumbnail(data, maxSide: maxSide) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Image(systemName: symbol)
@@ -80,6 +81,7 @@ struct PhotoTile: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }
 
@@ -107,6 +109,14 @@ enum LV {
         f.locale = Locale(identifier: "lv_LV")
         f.setLocalizedDateFormatFromTemplate(template)
         return f.string(from: date)
+    }
+
+    /// A day for headings and lists: "Piektdiena, 25. decembris". Days of another year get the year too.
+    static func day(_ date: Date, _ template: String, now: Date = Date()) -> String {
+        let sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
+        let text = format(date, sameYear ? template : "y" + template)
+        // Only the first letter: Latvian month names are not capitalised.
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 
     static let monthNames = ["Janvāris", "Februāris", "Marts", "Aprīlis", "Maijs", "Jūnijs",
